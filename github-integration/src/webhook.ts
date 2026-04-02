@@ -13,7 +13,6 @@ import { handlePRComment, PRWebhookData } from './pr-comment';
 function verifySignature(req: Request): boolean {
   const secret = process.env.GITHUB_WEBHOOK_SECRET;
   if (!secret) {
-    // Signature verification disabled — allow the request
     return true;
   }
 
@@ -22,7 +21,9 @@ function verifySignature(req: Request): boolean {
     return false;
   }
 
-  const body = JSON.stringify(req.body);
+  const rawBody = (req as any).rawBody;
+  const body = typeof rawBody === 'string' ? rawBody : JSON.stringify(req.body);
+  
   const expected =
     'sha256=' +
     crypto.createHmac('sha256', secret).update(body, 'utf-8').digest('hex');

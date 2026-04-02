@@ -6,10 +6,24 @@ import { createWebhookHandler } from './webhook';
 dotenv.config();
 
 const app = express();
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 4004;
 
-// Middleware to parse JSON bodies
-app.use(express.json());
+if (!process.env.GITHUB_TOKEN) {
+  console.warn('⚠️  GITHUB_TOKEN is not set - PR comments will fail!');
+}
+
+console.log(`🔧 Server config:`);
+console.log(`   Port: ${PORT}`);
+console.log(`   GitHub Token: ${process.env.GITHUB_TOKEN ? '✓ set' : '✗ MISSING'}`);
+console.log(`   Webhook Secret: ${process.env.GITHUB_WEBHOOK_SECRET ? '✓ set' : '✗ not configured (optional)'}`);
+console.log(`   NVIDIA API Key: ${process.env.NVIDIA_API_KEY ? '✓ set' : '✗ not configured (optional)'}`);
+
+// Raw body buffer for webhook signature verification
+app.use('/webhook', express.json({
+  verify: (req: any, _res, buf) => {
+    req.rawBody = buf;
+  }
+}));
 
 // Webhook endpoint
 app.post('/webhook', createWebhookHandler());
