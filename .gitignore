@@ -1,8 +1,17 @@
-node_modules
-frontend/node_modules
-frontend/.next
-frontend/out
-backend/github-integration/node_modules
-backend/github-integration/dist
-backend/github-integration/.env
-*/.env
+node_modules/
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+backend/github-integration/node_modules/
+backend/github-integration/dist/
+
+# Local environment files
+.env
+
+# Python virtualenvs and caches
+.venv/
+__pycache__/
+*.pyc
+
+# Local logs
+*.log
