@@ -1,6 +1,11 @@
 "use strict";
 
-require("dotenv").config();
+const path = require("path");
+const dotenv = require("dotenv");
+
+// Load shared repo secrets first, then service-local overrides.
+dotenv.config({ path: path.resolve(__dirname, "../../.env") });
+dotenv.config();
 const express = require("express");
 const { analyzeError } = require("./analyzer");
 const { authMiddleware } = require("./middleware/auth");

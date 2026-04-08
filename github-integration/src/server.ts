@@ -1,8 +1,10 @@
 import express, { Request, Response } from 'express';
+import path from 'path';
 import dotenv from 'dotenv';
 import { createWebhookHandler } from './webhook';
 
-// Load environment variables
+// Load shared repo secrets first, then service-local overrides.
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 dotenv.config();
 
 const app = express();
