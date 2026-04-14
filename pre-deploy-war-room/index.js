@@ -13,7 +13,7 @@ const { handleDecision } = require('./decisionHandler');
 const app = express();
 app.use(express.json());
 
-const PORT = process.env.PORT || 3001;
+const PORT = process.env.WAR_ROOM_PORT || process.env.PORT || 3001;
 
 app.post('/webhook/deploy', async (req, res) => {
   try {

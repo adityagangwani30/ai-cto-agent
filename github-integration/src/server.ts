@@ -8,7 +8,7 @@ dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 dotenv.config();
 
 const app = express();
-const PORT = process.env.PORT || 4004;
+const PORT = process.env.GITHUB_INTEGRATION_PORT || process.env.PORT || 4004;
 
 if (!process.env.GITHUB_TOKEN) {
   console.warn('⚠️  GITHUB_TOKEN is not set - PR comments will fail!');

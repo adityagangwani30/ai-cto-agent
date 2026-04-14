@@ -36,11 +36,12 @@ app.use((req, res) => {
 // Global error handler
 app.use(errorHandler);
 
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PIPELINE_PORT || process.env.PORT || 3002;
+const SERVICE_HOST = process.env.PIPELINE_HOST || "127.0.0.1";
 const server = app.listen(PORT, () => {
   logger.info(`Pipeline service listening on port ${PORT}`);
-  logger.info(`Webhook endpoint: POST http://localhost:${PORT}/webhook/sentry`);
-  logger.info(`Health check:     GET  http://localhost:${PORT}/health`);
+  logger.info(`Webhook endpoint: POST http://${SERVICE_HOST}:${PORT}/webhook/sentry`);
+  logger.info(`Health check:     GET  http://${SERVICE_HOST}:${PORT}/health`);
 });
 
 // Graceful shutdown

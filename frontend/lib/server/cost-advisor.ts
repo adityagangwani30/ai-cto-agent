@@ -47,6 +47,10 @@ export interface CostAdvisorResult {
   report: RepoCostMetric
 }
 
+function isServerlessRuntime() {
+  return process.env.VERCEL === "1" || process.env.AWS_LAMBDA_FUNCTION_NAME != null
+}
+
 function getWorkspaceRoot() {
   return path.resolve(process.cwd(), "..")
 }
@@ -254,37 +258,114 @@ async function runLocalCostAdvisor(metric: RepoCostMetric) {
   }
 }
 
+function buildHeuristicCostAdvice(metric: RepoCostMetric) {
+  const lines = [
+    `Estimated monthly cost for ${metric.repo_name}: $${Math.round(metric.monthly_cost_usd)}.`,
+    `Environment: ${metric.deployed_env}, criticality: ${metric.criticality_tier}.`,
+  ]
+
+  if (metric.infrastructure.avg_cpu_percent <= 10) {
+    lines.push("CPU usage is low. Rightsize compute to a smaller burstable class or serverless runtime.")
+  } else if (metric.infrastructure.avg_cpu_percent <= 25) {
+    lines.push("CPU usage is moderate. Enable autoscaling and evaluate Graviton classes for better price/perf.")
+  } else {
+    lines.push("CPU usage is elevated. Keep headroom but optimize with autoscaling and workload scheduling.")
+  }
+
+  if (metric.storage && metric.storage.last_accessed_days_ago > 30) {
+    lines.push("Move cold storage data to intelligent tiering or archival classes.")
+  }
+
+  if (metric.database && metric.database.avg_read_iops <= 120) {
+    lines.push("Database load is light. Consider smaller managed database tiers or serverless database options.")
+  }
+
+  if (metric.unit_economics.cost_per_1k_users > 250) {
+    lines.push("Unit economics are high. Consolidate idle environments and optimize always-on workloads.")
+  }
+
+  return lines.join(" ")
+}
+
+function buildHeuristicCostAdvisorResult(metric: RepoCostMetric, reason: string): Omit<CostAdvisorResult, "report"> {
+  return {
+    provider: "local-heuristic",
+    model: "cost-advisor-fallback",
+    repositories_analyzed: 1,
+    advice: `${buildHeuristicCostAdvice(metric)} Fallback mode used because cost advisor service was unavailable (${reason}).`,
+    fallback: true,
+    error: reason,
+  }
+}
+
 export async function generateCostAdvisorReport(repo: GitHubRepoSummary, analysis: AiCtoPipelineResult) {
   const metric = buildRepoCostMetric(repo, analysis)
-  const serviceUrl = process.env.COST_ADVISOR_URL || "http://127.0.0.1:8000"
+  const localServiceUrl = `http://127.0.0.1:${process.env.COST_ADVISOR_PORT || "8000"}`
+  const serviceUrl = process.env.COST_ADVISOR_URL || (!isServerlessRuntime() ? localServiceUrl : "")
 
-  try {
-    const response = await fetch(`${serviceUrl}/advice`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        metrics: [metric],
-      }),
-      cache: "no-store",
-    })
+  if (serviceUrl) {
+    try {
+      const response = await fetch(`${serviceUrl}/advice`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          metrics: [metric],
+        }),
+        cache: "no-store",
+      })
 
-    if (!response.ok) {
-      const details = await response.text()
-      throw new Error(details || `Cost advisor service returned ${response.status}`)
+      if (!response.ok) {
+        const details = await response.text()
+        throw new Error(details || `Cost advisor service returned ${response.status}`)
+      }
+
+      const data = await response.json() as Omit<CostAdvisorResult, "report">
+      return {
+        ...data,
+        report: metric,
+      } satisfies CostAdvisorResult
+    } catch (remoteError) {
+      const remoteErrorMessage = remoteError instanceof Error
+        ? remoteError.message
+        : "Cost advisor service unreachable"
+
+      if (!isServerlessRuntime()) {
+        try {
+          const data = await runLocalCostAdvisor(metric)
+          return {
+            ...data,
+            report: metric,
+          } satisfies CostAdvisorResult
+        } catch {
+          // Fall through to heuristic fallback when local runner is unavailable.
+        }
+      }
+
+      const data = buildHeuristicCostAdvisorResult(metric, remoteErrorMessage)
+      return {
+        ...data,
+        report: metric,
+      } satisfies CostAdvisorResult
     }
-
-    const data = await response.json() as Omit<CostAdvisorResult, "report">
-    return {
-      ...data,
-      report: metric,
-    } satisfies CostAdvisorResult
-  } catch {
-    const data = await runLocalCostAdvisor(metric)
-    return {
-      ...data,
-      report: metric,
-    } satisfies CostAdvisorResult
   }
+
+  if (!isServerlessRuntime()) {
+    try {
+      const data = await runLocalCostAdvisor(metric)
+      return {
+        ...data,
+        report: metric,
+      } satisfies CostAdvisorResult
+    } catch {
+      // Fall through to heuristic fallback when local runner is unavailable.
+    }
+  }
+
+  const data = buildHeuristicCostAdvisorResult(metric, "COST_ADVISOR_URL is not configured")
+  return {
+    ...data,
+    report: metric,
+  } satisfies CostAdvisorResult
 }

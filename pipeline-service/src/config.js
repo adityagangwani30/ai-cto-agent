@@ -3,14 +3,14 @@
 const { logger } = require("./utils/logger");
 
 const CONFIG = {
-  PORT: parseInt(process.env.PORT || "3000", 10),
+  PORT: parseInt(process.env.PIPELINE_PORT || process.env.PORT || "3002", 10),
   NODE_ENV: process.env.NODE_ENV || "development",
 
   // Sentry
   SENTRY_WEBHOOK_SECRET: process.env.SENTRY_WEBHOOK_SECRET || "",
 
   // Agent
-  AGENT_ENDPOINT: process.env.AGENT_ENDPOINT || "http://localhost:4000/handle-error",
+  AGENT_ENDPOINT: process.env.AGENT_ENDPOINT || `http://127.0.0.1:${process.env.AGENT_PORT || "4000"}/handle-error`,
   AGENT_API_KEY: process.env.AGENT_API_KEY || "",
   AGENT_TIMEOUT_MS: parseInt(process.env.AGENT_TIMEOUT_MS || "15000", 10),
 

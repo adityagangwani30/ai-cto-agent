@@ -1,7 +1,51 @@
+import { existsSync } from "node:fs"
+import { readFileSync } from "node:fs"
+import path from "node:path"
 import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { db } from "./db"
 import * as schema from "./db/schema"
+
+function loadEnvFile(filePath: string) {
+  if (!existsSync(filePath)) {
+    return
+  }
+
+  const fileContent = readFileSync(filePath, "utf8")
+  for (const line of fileContent.split(/\r?\n/)) {
+    const trimmedLine = line.trim()
+    if (!trimmedLine || trimmedLine.startsWith("#") || !trimmedLine.includes("=")) {
+      continue
+    }
+
+    const separatorIndex = trimmedLine.indexOf("=")
+    const key = trimmedLine.slice(0, separatorIndex).trim()
+    const rawValue = trimmedLine.slice(separatorIndex + 1).trim()
+
+    if (!key || process.env[key] !== undefined) {
+      continue
+    }
+
+    const unquotedValue = rawValue.startsWith('"') && rawValue.endsWith('"')
+      ? rawValue.slice(1, -1)
+      : rawValue.startsWith("'") && rawValue.endsWith("'")
+        ? rawValue.slice(1, -1)
+        : rawValue
+
+    process.env[key] = unquotedValue
+  }
+}
+
+const envFiles = [
+  path.resolve(process.cwd(), ".env.local"),
+  path.resolve(process.cwd(), ".env"),
+  path.resolve(process.cwd(), "..", ".env.local"),
+  path.resolve(process.cwd(), "..", ".env"),
+]
+
+for (const envFile of envFiles) {
+  loadEnvFile(envFile)
+}
 
 const authBaseURL =
   process.env.BETTER_AUTH_URL ??
