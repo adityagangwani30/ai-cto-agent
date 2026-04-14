@@ -1,25 +1,15 @@
+import neo4j, { Driver, Session, auth } from "neo4j-driver"
+
 const uri = process.env.NEO4J_URI || process.env.NEO4J_URL || "bolt://localhost:7687"
 const username = process.env.NEO4J_USER || process.env.NEO4J_USERNAME || "neo4j"
 const password = process.env.NEO4J_PASSWORD || process.env.NEO4J_SECRET || ""
 
-let driver: any = null
+let driver: Driver | null = null
 
-export function getNeo4jDriver() {
+export function getNeo4jDriver(): Driver | null {
   if (!driver && password) {
     try {
-      const neo4j = require("neo4j")
-      // Try v1.x API first
-      if (neo4j.GraphDatabase && typeof neo4j.GraphDatabase === 'function') {
-        driver = new neo4j.GraphDatabase(uri, { username, password })
-      } 
-      // Fallback to v2.x+ API
-      else if (neo4j.driver && typeof neo4j.driver === 'function' && neo4j.auth && typeof neo4j.auth.basic === 'function') {
-        driver = neo4j.driver(uri, neo4j.auth.basic(username, password))
-      } 
-      // Last resort - try the direct driver call
-      else {
-        driver = neo4j(uri, { username, password })
-      }
+      driver = neo4j.driver(uri, auth.basic(username, password))
     } catch (e) {
       console.error("Neo4j driver initialization error:", e)
       driver = null
@@ -30,6 +20,7 @@ export function getNeo4jDriver() {
 
 export async function closeNeo4jDriver() {
   if (driver) {
+    await driver.close()
     driver = null
   }
 }
@@ -59,12 +50,13 @@ export async function executeCypher(
     throw new Error("Neo4j driver not initialized. Check NEO4J_PASSWORD.")
   }
 
-  return new Promise((resolve, reject) => {
-    neo4jDriver.cypher({ query, params }, (err: any, result: any) => {
-      if (err) reject(err)
-      else resolve(result)
-    })
-  })
+  const session: Session = neo4jDriver.session()
+  try {
+    const result = await session.run(query, params)
+    return result
+  } finally {
+    await session.close()
+  }
 }
 
 export async function createNode(
@@ -79,8 +71,8 @@ export async function createNode(
     RETURN n
   `
   try {
-    const result: any = await executeCypher(query, { id: nodeId, properties })
-    return result && result.data && result.data.length > 0
+    const result = await executeCypher(query, { id: nodeId, properties })
+    return result.records && result.records.length > 0
   } catch (error) {
     console.error("Failed to create node:", error)
     return false
@@ -101,8 +93,8 @@ export async function createEdge(
     RETURN r
   `
   try {
-    const result: any = await executeCypher(query, { sourceId, targetId, properties })
-    return result && result.data && result.data.length > 0
+    const result = await executeCypher(query, { sourceId, targetId, properties })
+    return result.records && result.records.length > 0
   } catch (error) {
     console.error("Failed to create edge:", error)
     return false
@@ -146,19 +138,19 @@ export async function getGraphForUser(userId: string): Promise<{
     RETURN n, r, m
   `
   try {
-    const result: any = await executeCypher(query, { userId })
+    const result = await executeCypher(query, { userId })
 
-    if (!result || !result.data) {
+    if (!result || !result.records) {
       return { nodes: [], edges: [] }
     }
 
     const nodesMap = new Map<string, Neo4jNode>()
     const edges: Neo4jEdge[] = []
 
-    for (const row of result.data) {
-      const source = row.n
-      const target = row.m
-      const rel = row.r
+    for (const record of result.records) {
+      const source = record.get("n")
+      const target = record.get("m")
+      const rel = record.get("r")
 
       if (source && source.properties && !nodesMap.has(source.properties.id)) {
         nodesMap.set(source.properties.id, {
@@ -180,11 +172,11 @@ export async function getGraphForUser(userId: string): Promise<{
 
       if (source && target && rel) {
         edges.push({
-          id: `${source.properties.id}-${rel.relType}-${target.properties.id}`,
+          id: `${source.properties.id}-${rel.type}-${target.properties.id}`,
           source: source.properties.id,
           target: target.properties.id,
-          type: rel.relType,
-          label: rel.relType,
+          type: rel.type,
+          label: rel.type,
           properties: { ...rel.properties },
         })
       }
