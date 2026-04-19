@@ -7,14 +7,17 @@ WORKDIR /app
 # Copy package files
 COPY package*.json ./
 
-# Install dependencies
-RUN npm ci --only=production
+# Install all dependencies (including dev) so TypeScript compiler is available
+RUN npm ci
 
 # Copy source code
 COPY . .
 
 # Build TypeScript code
 RUN npm run build
+
+# Remove dev dependencies for a smaller runtime image
+RUN npm prune --omit=dev
 
 # Expose port
 EXPOSE 3000
