@@ -47,7 +47,11 @@ export function GitHubAuthGate({
       })
     } catch (authError) {
       console.error("GitHub login failed:", authError)
-      setError("GitHub authentication failed. Please try again.")
+      const message =
+        authError instanceof Error && authError.message
+          ? authError.message
+          : "GitHub authentication failed. Please verify auth environment values and try again."
+      setError(message)
       setIsLoading(false)
     }
   }

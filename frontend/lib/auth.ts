@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs"
 import { readFileSync } from "node:fs"
+import { randomBytes } from "node:crypto"
 import path from "node:path"
 import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
@@ -52,8 +53,21 @@ const authBaseURL =
   process.env.NEXT_PUBLIC_BETTER_AUTH_URL ??
   "http://localhost:3000"
 
-const authSecret =
-  process.env.BETTER_AUTH_SECRET ?? "devops-autopilot-local-dev-secret"
+function resolveAuthSecret() {
+  if (process.env.BETTER_AUTH_SECRET) {
+    return process.env.BETTER_AUTH_SECRET
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("BETTER_AUTH_SECRET must be set in production")
+  }
+
+  const generatedSecret = `dev-local-${randomBytes(32).toString("hex")}`
+  console.warn("BETTER_AUTH_SECRET not set; using an ephemeral local development secret")
+  return generatedSecret
+}
+
+const authSecret = resolveAuthSecret()
 
 const githubClientId = process.env.GITHUB_CLIENT_ID
 const githubClientSecret = process.env.GITHUB_CLIENT_SECRET

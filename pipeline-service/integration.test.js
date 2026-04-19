@@ -10,7 +10,7 @@
  *   PIPELINE_URL=https://your-domain.com node tests/integration.test.js
  */
 
-const PIPELINE_URL = process.env.PIPELINE_URL || "http://localhost:3000";
+const PIPELINE_URL = process.env.PIPELINE_URL || "http://localhost:3002";
 
 const SAMPLE_PAYLOADS = {
   typeError: {

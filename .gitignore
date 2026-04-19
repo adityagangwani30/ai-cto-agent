@@ -7,6 +7,11 @@ backend/github-integration/dist/
 
 # Local environment files
 .env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
 
 # Python virtualenvs and caches
 .venv/

@@ -108,6 +108,137 @@ function runCommandOrThrow(name, command, args) {
   }
 }
 
+function getListeningPidsForPort(port) {
+  if (isWindows) {
+    const result = spawnSyncCrossPlatform("netstat", ["-ano", "-p", "tcp"], {
+      cwd: ROOT,
+      encoding: "utf8",
+      shell: false,
+    })
+
+    if (result.error || result.status !== 0 || !result.stdout) {
+      return []
+    }
+
+    const pids = new Set()
+    for (const rawLine of result.stdout.split(/\r?\n/u)) {
+      const line = rawLine.trim()
+      if (!line) continue
+      if (!/\sLISTENING\s/iu.test(line)) continue
+      const match = line.match(/:(\d+)\s+\S+\s+LISTENING\s+(\d+)$/u)
+      if (!match) continue
+      const linePort = Number.parseInt(match[1], 10)
+      const pid = Number.parseInt(match[2], 10)
+      if (linePort === Number.parseInt(String(port), 10) && Number.isInteger(pid)) {
+        pids.add(pid)
+      }
+    }
+
+    return [...pids]
+  }
+
+  const result = spawnSyncCrossPlatform("lsof", ["-ti", `tcp:${port}`, "-sTCP:LISTEN"], {
+    cwd: ROOT,
+    encoding: "utf8",
+    shell: false,
+  })
+
+  if (result.error || (result.status !== 0 && !result.stdout)) {
+    return []
+  }
+
+  return result.stdout
+    .split(/\r?\n/u)
+    .map((line) => Number.parseInt(line.trim(), 10))
+    .filter((pid) => Number.isInteger(pid))
+}
+
+function terminatePid(pid) {
+  if (isWindows) {
+    // /T ensures child processes are terminated as well.
+    spawnSyncCrossPlatform("taskkill", ["/PID", String(pid), "/T", "/F"], {
+      cwd: ROOT,
+      stdio: "ignore",
+      shell: false,
+    })
+    return
+  }
+
+  try {
+    process.kill(pid, "SIGTERM")
+  } catch {
+    // Ignore failures; we'll verify port state after attempting cleanup.
+  }
+
+  try {
+    process.kill(pid, "SIGKILL")
+  } catch {
+    // Ignore failures; non-owning user or already terminated.
+  }
+}
+
+function sleepMs(ms) {
+  const shared = new SharedArrayBuffer(4)
+  const array = new Int32Array(shared)
+  Atomics.wait(array, 0, 0, ms)
+}
+
+function ensurePortsAreAvailable(ports, mode) {
+  const autoKill = (mode === "dev" || mode === "start") && process.env.ORCHESTRATOR_AUTO_KILL_PORTS !== "0"
+
+  const occupied = ports
+    .map((port) => ({ port, pids: getListeningPidsForPort(port).filter((pid) => pid !== process.pid) }))
+    .filter((entry) => entry.pids.length > 0)
+
+  if (occupied.length === 0) {
+    return
+  }
+
+  if (autoKill) {
+    console.log("[orchestrator] Detected stale listeners. Attempting automatic cleanup...")
+    for (const entry of occupied) {
+      for (const pid of entry.pids) {
+        console.log(`[orchestrator] Releasing port ${entry.port} by terminating PID ${pid}`)
+        terminatePid(pid)
+      }
+    }
+
+    // Give the OS a short window to release sockets and retry once more if needed.
+    sleepMs(600)
+
+    const retryOccupied = ports
+      .map((port) => ({ port, pids: getListeningPidsForPort(port).filter((pid) => pid !== process.pid) }))
+      .filter((entry) => entry.pids.length > 0)
+
+    for (const entry of retryOccupied) {
+      for (const pid of entry.pids) {
+        console.log(`[orchestrator] Retrying port release for ${entry.port} (PID ${pid})`)
+        terminatePid(pid)
+      }
+    }
+
+    sleepMs(500)
+  }
+
+  const stillOccupied = ports
+    .map((port) => ({ port, pids: getListeningPidsForPort(port).filter((pid) => pid !== process.pid) }))
+    .filter((entry) => entry.pids.length > 0)
+
+  if (stillOccupied.length > 0) {
+    const details = stillOccupied
+      .map((entry) => `  - port ${entry.port}: PID(s) ${entry.pids.join(", ")}`)
+      .join("\n")
+
+    throw new Error(
+      [
+        "Required ports are already in use and could not be released:",
+        details,
+        "Stop those processes manually, or set custom *_PORT values in .env.",
+      ].join("\n"),
+    )
+  }
+}
+
 let children = []
 let shuttingDown = false
 
@@ -149,6 +280,19 @@ function runServices(mode) {
   const pipelinePort = process.env.PIPELINE_PORT || "3002"
   const warRoomPort = process.env.WAR_ROOM_PORT || "3001"
   const githubIntegrationPort = process.env.GITHUB_INTEGRATION_PORT || "4004"
+
+  ensurePortsAreAvailable(
+    [
+      frontendPort,
+      aiCtoPort,
+      costAdvisorPort,
+      agentPort,
+      pipelinePort,
+      warRoomPort,
+      githubIntegrationPort,
+    ],
+    mode,
+  )
 
   const nodeEnv = mode === "start" ? "production" : "development"
 
